@@ -18,6 +18,14 @@ DEVICE_KEY = os.environ.get("SMARTLOCK_DEVICE_KEY", "demo-device-key")
 DEFAULT_FIREBASE_URL = "https://duet-25-imt-default-rtdb.asia-southeast1.firebasedatabase.app"
 DEFAULT_PORTAL_URL = "https://smart-locking-system.streamlit.app/portal"
 
+FIVE_BOXES = [
+    (1, "GUL-1", "Gulshan Hub", "free"),
+    (2, "GUL-2", "Gulshan Hub", "free"),
+    (3, "CLI-1", "Clifton Hub", "free"),
+    (4, "CLI-2", "Clifton Hub", "free"),
+    (5, "DHA-1", "DHA Hub", "free"),
+]
+
 
 def _firebase_url() -> str:
     url = os.environ.get("FIREBASE_DB_URL", "").strip()
@@ -58,6 +66,14 @@ def _has_column(con, table: str, col: str) -> bool:
     return col in [r["name"] for r in con.execute(f"PRAGMA table_info({table})")]
 
 
+def _has_table(con, table: str) -> bool:
+    row = con.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+        (table,),
+    ).fetchone()
+    return row is not None
+
+
 def ensure_schema():
     con = _con()
     try:
@@ -70,7 +86,17 @@ def ensure_schema():
             ):
                 if not _has_column(con, "boxes", col):
                     con.execute(f"ALTER TABLE boxes ADD COLUMN {col} {ddl}")
-            extra = con.execute("SELECT COUNT(*) AS cnt FROM boxes WHERE id > 5 OR code = 'GUL-3'").fetchone()
+
+            has_code = _has_column(con, "boxes", "code")
+            has_label = _has_column(con, "boxes", "label")
+            conds = ["id > 5"]
+            if has_code:
+                conds.append("code = 'GUL-3'")
+            if has_label:
+                conds.append("label = 'GUL-3'")
+            where_clause = " OR ".join(conds)
+
+            extra = con.execute(f"SELECT COUNT(*) AS cnt FROM boxes WHERE {where_clause}").fetchone()
             if extra and extra["cnt"] > 0:
                 con.commit()
                 con.close()
@@ -79,6 +105,7 @@ def ensure_schema():
         con.commit()
     finally:
         con.close()
+
 
 def get_setting(key, default=None):
     con = _con()
@@ -282,42 +309,93 @@ def oled_view(box_id):
             b["status"], b["status"].upper()
         ),
     }
-FIVE_BOXES = [
-    (1, "GUL-1", "Gulshan Hub", "free"),
-    (2, "GUL-2", "Gulshan Hub", "free"),
-    (3, "CLI-1", "Clifton Hub", "free"),
-    (4, "CLI-2", "Clifton Hub", "free"),
-    (5, "DHA-1", "DHA Hub", "free"),
-]
+
+
+def _get_location_id(con, hub_name: str):
+    if not _has_table(con, "locations") or not _has_column(con, "locations", "id") or not _has_column(con, "locations", "name"):
+        return None
+    row = con.execute("SELECT id FROM locations WHERE name=?", (hub_name,)).fetchone()
+    if row:
+        return row["id"]
+    con.execute("INSERT INTO locations(name) VALUES(?)", (hub_name,))
+    row = con.execute("SELECT id FROM locations WHERE name=?", (hub_name,)).fetchone()
+    return row["id"] if row else None
 
 
 def set_five_boxes(remove_extra=True):
     con = _con()
     try:
         has_hub = _has_column(con, "boxes", "hub")
-        has_code_col = _has_column(con, "boxes", "code")
+        has_code = _has_column(con, "boxes", "code")
+        has_label = _has_column(con, "boxes", "label")
+        has_loc_id = _has_column(con, "boxes", "location_id")
+        has_status = _has_column(con, "boxes", "status")
+        has_unlock = _has_column(con, "boxes", "unlock_until")
+        has_seen = _has_column(con, "boxes", "last_seen")
+        has_locked = _has_column(con, "boxes", "locked")
+
         for bid, code, hub, status in FIVE_BOXES:
+            loc_id = _get_location_id(con, hub) if has_loc_id else None
             existing = con.execute("SELECT id FROM boxes WHERE id=?", (bid,)).fetchone()
+
             if existing:
-                if has_hub and has_code_col:
-                    con.execute("UPDATE boxes SET code=?, hub=? WHERE id=?", (code, hub, bid))
-                elif has_code_col:
-                    con.execute("UPDATE boxes SET code=? WHERE id=?", (code, bid))
+                updates = []
+                params = []
+                if has_code:
+                    updates.append("code=?")
+                    params.append(code)
+                if has_label:
+                    updates.append("label=?")
+                    params.append(code)
+                if has_hub:
+                    updates.append("hub=?")
+                    params.append(hub)
+                if has_loc_id and loc_id is not None:
+                    updates.append("location_id=?")
+                    params.append(loc_id)
+                if updates:
+                    params.append(bid)
+                    con.execute(f"UPDATE boxes SET {', '.join(updates)} WHERE id=?", params)
             else:
-                if has_hub and has_code_col:
-                    con.execute(
-                        "INSERT INTO boxes(id, code, hub, status, unlock_until, last_seen, locked) VALUES(?,?,?,?,0,0,1)",
-                        (bid, code, hub, status),
-                    )
-                elif has_code_col:
-                    con.execute(
-                        "INSERT INTO boxes(id, code, status, unlock_until, last_seen, locked) VALUES(?,?,?,0,0,1)",
-                        (bid, code, status),
-                    )
+                cols = ["id"]
+                vals = [bid]
+                if has_code:
+                    cols.append("code")
+                    vals.append(code)
+                if has_label:
+                    cols.append("label")
+                    vals.append(code)
+                if has_hub:
+                    cols.append("hub")
+                    vals.append(hub)
+                if has_loc_id and loc_id is not None:
+                    cols.append("location_id")
+                    vals.append(loc_id)
+                if has_status:
+                    cols.append("status")
+                    vals.append(status)
+                if has_unlock:
+                    cols.append("unlock_until")
+                    vals.append(0)
+                if has_seen:
+                    cols.append("last_seen")
+                    vals.append(0)
+                if has_locked:
+                    cols.append("locked")
+                    vals.append(1)
+
+                placeholders = ", ".join(["?"] * len(cols))
+                con.execute(
+                    f"INSERT INTO boxes({', '.join(cols)}) VALUES({placeholders})",
+                    vals,
+                )
+
         if remove_extra:
             con.execute("DELETE FROM boxes WHERE id > 5")
-            if has_code_col:
+            if has_code:
                 con.execute("DELETE FROM boxes WHERE code = 'GUL-3'")
+            if has_label:
+                con.execute("DELETE FROM boxes WHERE label = 'GUL-3'")
         con.commit()
     finally:
         con.close()
