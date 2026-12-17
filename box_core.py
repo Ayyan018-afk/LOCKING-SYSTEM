@@ -277,3 +277,45 @@ def oled_view(box_id):
             b["status"], b["status"].upper()
         ),
     }
+FIVE_BOXES = [
+    (1, "GUL-1", "Gulshan Hub", "free"),
+    (2, "GUL-2", "Gulshan Hub", "free"),
+    (3, "CLI-1", "Clifton Hub", "free"),
+    (4, "CLI-2", "Clifton Hub", "free"),
+    (5, "DHA-1", "DHA Hub", "free"),
+]
+
+
+def set_five_boxes(remove_extra=True):
+    """Align boxes table to 5 boxes (Gulshan reduced from 3 to 2)."""
+    ensure_schema()
+    con = _con()
+    try:
+        has_hub = _has_column(con, "boxes", "hub")
+        has_code_col = _has_column(con, "boxes", "code")
+        for bid, code, hub, status in FIVE_BOXES:
+            existing = con.execute("SELECT id FROM boxes WHERE id=?", (bid,)).fetchone()
+            if existing:
+                if has_hub and has_code_col:
+                    con.execute(
+                        "UPDATE boxes SET code=?, hub=? WHERE id=?",
+                        (code, hub, bid),
+                    )
+                elif has_code_col:
+                    con.execute("UPDATE boxes SET code=? WHERE id=?", (code, bid))
+            else:
+                if has_hub and has_code_col:
+                    con.execute(
+                        "INSERT INTO boxes(id, code, hub, status, unlock_until, last_seen, locked) VALUES(?,?,?,?,0,0,1)",
+                        (bid, code, hub, status),
+                    )
+                elif has_code_col:
+                    con.execute(
+                        "INSERT INTO boxes(id, code, status, unlock_until, last_seen, locked) VALUES(?,?,?,0,0,1)",
+                        (bid, code, status),
+                    )
+        if remove_extra:
+            con.execute("DELETE FROM boxes WHERE id > 5")
+        con.commit()
+    finally:
+        con.close()
