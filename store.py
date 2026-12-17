@@ -25,14 +25,26 @@ def identify(ident, name, pw, create):
         return None, "New customers: use your mobile number (03XXXXXXXXX). Returning customers: use your portal username."
     if not name.strip() or len(pw) < 6:
         return None, "Enter your name and a password of at least 6 characters."
-    uid = sl.q("INSERT INTO users(username,pw,role,name) VALUES(?,?,?,?)", (ident, sl.hp(pw), "customer", name.strip()), commit=True)
+    uid = sl.q(
+        "INSERT INTO users(username,pw,role,name) VALUES(?,?,?,?)",
+        (ident, sl.hp(pw), "customer", name.strip()),
+        commit=True,
+    )
     return dict(sl.q("SELECT * FROM users WHERE id=?", (uid,), one=True)), None
 
 
 def identity_form(prefix, create):
-    ident = st.text_input("Mobile number" + (" (or portal username)" if create else " / username"), key=f"{prefix}_id", placeholder="03XXXXXXXXX")
+    ident = st.text_input(
+        "Mobile number" + (" (or portal username)" if create else " / username"),
+        key=f"{prefix}_id",
+        placeholder="03XXXXXXXXX",
+    )
     name = st.text_input("Full name (new customers)", key=f"{prefix}_name") if create else ""
-    pw = st.text_input("Password" + (" (new customers: choose one, min 6)" if create else ""), type="password", key=f"{prefix}_pw")
+    pw = st.text_input(
+        "Password" + (" (new customers: choose one, min 6)" if create else ""),
+        type="password",
+        key=f"{prefix}_pw",
+    )
     if st.button("Continue" if create else "Show my orders", type="primary", key=f"{prefix}_go"):
         user, err = identify(ident, name, pw, create)
         if err:
@@ -45,6 +57,7 @@ def identity_form(prefix, create):
 
 
 def main(set_config=True, portal_page=None):
+    bc.ensure_schema()
     if set_config:
         st.set_page_config(page_title="SmartLock Store", page_icon="🛍️", layout="wide")
     sl.H(sl.CSS)
@@ -52,7 +65,9 @@ def main(set_config=True, portal_page=None):
     if portal_page:
         st.page_link(portal_page, label="Staff / rider / seller login", icon="🔐")
     else:
-        sl.H(f'<p style="text-align:right;margin:-8px 0 8px"><a href="{sl.esc(bc.base_url())}" target="_blank">Staff / rider / seller login →</a></p>')
+        sl.H(
+            f'<p style="text-align:right;margin:-8px 0 8px"><a href="{sl.esc(bc.base_url())}" target="_blank">Staff / rider / seller login →</a></p>'
+        )
 
     if "flash" in st.session_state:
         st.success(st.session_state.pop("flash") + " It is now visible to our team in the portal.")
@@ -91,3 +106,31 @@ def main(set_config=True, portal_page=None):
 
 if __name__ == "__main__":
     main()
+```[cite: 1]
+
+---
+
+### 3. `smartlock.py` (Updated Admin Lock/Unlock + Heartbeat Sync Block)
+
+Aapke `smartlock.py` mein Rider/Customer ka `process_scan()` already `bc.request_unlock(box_id)` call karta hai. Admin ke **Boxes & Reservations** aur **Box Screen & Device** actions ke liye yeh helper block use karein:
+
+```python
+def admin_box_actions(b):
+    """Sync Firebase heartbeat and render Admin Unlock / Lock controls for box `b`."""
+    fb_state = bc.sync_box_heartbeat(b["id"]) or {}
+    col_u, col_l = st.columns(2)
+    if col_u.button("Unlock", key=f"adm_unlock_{b['id']}", type="primary"):
+        bc.request_unlock(b["id"])
+        st.success(f"Unlock command sent to Box {b['id']}.")
+        st.rerun()
+    if col_l.button("Lock", key=f"adm_lock_{b['id']}"):
+        bc.request_lock(b["id"])
+        st.info(f"Lock command sent to Box {b['id']}.")
+        st.rerun()
+
+    last_seen = float(b["last_seen"] or 0) if "last_seen" in b.keys() else 0.0
+    online = (time.time() - last_seen) < 15 if last_seen > 1_700_000_000 else False
+    door_txt = str(fb_state.get("door", "unknown")).upper()
+    st.caption(
+        f"ESP32: {'🟢 Online' if online else '⚪ Offline'} · Door: {door_txt}"
+    )
