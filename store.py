@@ -1,16 +1,11 @@
-"""SmartLock Store - the public shop (no login to browse). Orders go into the SAME database as the portal.
-Normally launched through app.py (store = home page, portal = /portal).
-Standalone alternative:  streamlit run store.py --server.port 8502
-"""
 import re
 import streamlit as st
 
-import smartlock as sl   # noqa: E402  (shares the database, payment checks and checkout)
-import box_core as bc    # noqa: E402
+import smartlock as sl
+import box_core as bc
 
 
 def identify(ident, name, pw, create):
-    """Find or create the customer account behind a store order. Returns (user dict | None, error | None)."""
     ident = ident.strip().lower()
     if not ident or not pw:
         return None, "Enter your mobile number (or username) and password."
@@ -106,31 +101,3 @@ def main(set_config=True, portal_page=None):
 
 if __name__ == "__main__":
     main()
-```[cite: 1]
-
----
-
-### 3. `smartlock.py` (Updated Admin Lock/Unlock + Heartbeat Sync Block)
-
-Aapke `smartlock.py` mein Rider/Customer ka `process_scan()` already `bc.request_unlock(box_id)` call karta hai. Admin ke **Boxes & Reservations** aur **Box Screen & Device** actions ke liye yeh helper block use karein:
-
-```python
-def admin_box_actions(b):
-    """Sync Firebase heartbeat and render Admin Unlock / Lock controls for box `b`."""
-    fb_state = bc.sync_box_heartbeat(b["id"]) or {}
-    col_u, col_l = st.columns(2)
-    if col_u.button("Unlock", key=f"adm_unlock_{b['id']}", type="primary"):
-        bc.request_unlock(b["id"])
-        st.success(f"Unlock command sent to Box {b['id']}.")
-        st.rerun()
-    if col_l.button("Lock", key=f"adm_lock_{b['id']}"):
-        bc.request_lock(b["id"])
-        st.info(f"Lock command sent to Box {b['id']}.")
-        st.rerun()
-
-    last_seen = float(b["last_seen"] or 0) if "last_seen" in b.keys() else 0.0
-    online = (time.time() - last_seen) < 15 if last_seen > 1_700_000_000 else False
-    door_txt = str(fb_state.get("door", "unknown")).upper()
-    st.caption(
-        f"ESP32: {'🟢 Online' if online else '⚪ Offline'} · Door: {door_txt}"
-    )
