@@ -70,6 +70,12 @@ def ensure_schema():
             ):
                 if not _has_column(con, "boxes", col):
                     con.execute(f"ALTER TABLE boxes ADD COLUMN {col} {ddl}")
+                    extra = con.execute("SELECT COUNT(*) AS cnt FROM boxes WHERE id > 5 OR code = 'GUL-3'").fetchone()
+            if extra and extra["cnt"] > 0:
+                con.commit()
+                con.close()
+                set_five_boxes(remove_extra=True)
+                return
     con = _con()
     try:
         con.execute("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT)")
@@ -305,8 +311,6 @@ FIVE_BOXES = [
 
 
 def set_five_boxes(remove_extra=True):
-    """Align boxes table to 5 boxes (Gulshan reduced from 3 to 2)."""
-    ensure_schema()
     con = _con()
     try:
         has_hub = _has_column(con, "boxes", "hub")
@@ -315,10 +319,7 @@ def set_five_boxes(remove_extra=True):
             existing = con.execute("SELECT id FROM boxes WHERE id=?", (bid,)).fetchone()
             if existing:
                 if has_hub and has_code_col:
-                    con.execute(
-                        "UPDATE boxes SET code=?, hub=? WHERE id=?",
-                        (code, hub, bid),
-                    )
+                    con.execute("UPDATE boxes SET code=?, hub=? WHERE id=?", (code, hub, bid))
                 elif has_code_col:
                     con.execute("UPDATE boxes SET code=? WHERE id=?", (code, bid))
             else:
@@ -334,6 +335,8 @@ def set_five_boxes(remove_extra=True):
                     )
         if remove_extra:
             con.execute("DELETE FROM boxes WHERE id > 5")
+            if has_code_col:
+                con.execute("DELETE FROM boxes WHERE code = 'GUL-3'")
         con.commit()
     finally:
         con.close()
