@@ -70,11 +70,11 @@ def ensure_schema():
             ):
                 if not _has_column(con, "boxes", col):
                     con.execute(f"ALTER TABLE boxes ADD COLUMN {col} {ddl}")
-       def ensure_schema():
     con = _con()
     try:
         con.execute("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT)")
         if _has_column(con, "boxes", "id"):
+            if _has_column(con, "boxes", "id"):
             for col, ddl in (
                 ("unlock_until", "REAL DEFAULT 0"),
                 ("last_seen", "REAL DEFAULT 0"),
@@ -82,18 +82,15 @@ def ensure_schema():
             ):
                 if not _has_column(con, "boxes", col):
                     con.execute(f"ALTER TABLE boxes ADD COLUMN {col} {ddl}")
-            # --- YAHAN ADD KAREIN ---
             extra = con.execute("SELECT COUNT(*) AS cnt FROM boxes WHERE id > 5 OR code = 'GUL-3'").fetchone()
             if extra and extra["cnt"] > 0:
                 con.commit()
                 con.close()
                 set_five_boxes(remove_extra=True)
                 return
-            # ------------------------
         con.commit()
     finally:
-        con.close()             
-       
+        con.close()
 
 
 def get_setting(key, default=None):
